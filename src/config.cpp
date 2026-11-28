@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -6,22 +7,42 @@
 #include <stdexcept>
 #include <set>
 
-static int integer(const std::string& value) {
+// stoi/stod throw their own exceptions with unclear messages ("stoi") when there is no number
+// at the start or it is out of range, so they are caught and reported with the flag name
+static int integer(const std::string& flag, const std::string& value) {
     std::size_t end = 0;
-    int parsed = std::stoi(value, &end);
-    if (end != value.size()) {
-        throw std::invalid_argument("Error: invalid integer: " + value);
+    int parsed = 0;
+    try {
+        parsed = std::stoi(value, &end);
+    }
+    catch (const std::exception&) {
+        end = 0;
+    }
+    if (end == 0 || end != value.size()) {
+        throw std::invalid_argument("Error: invalid integer for " + flag + ": " + value);
     }
     return parsed;
 }
 
-static double real(const std::string& value) {
+static double real(const std::string& flag, const std::string& value) {
     std::size_t end = 0;
-    double parsed = std::stod(value, &end);
-    if (end != value.size() || !std::isfinite(parsed)) {
-        throw std::invalid_argument("Error: invalid number: " + value);
+    double parsed = 0.0;
+    try {
+        parsed = std::stod(value, &end);
+    }
+    catch (const std::exception&) {
+        end = 0;
+    }
+    if (end == 0 || end != value.size() || !std::isfinite(parsed)) {
+        throw std::invalid_argument("Error: invalid number for " + flag + ": " + value);
     }
     return parsed;
+}
+
+// a value that starts with '-' is another flag, unless it is a negative number like -1 or -.5
+static bool isFlag(const std::string& value) {
+    return value.size() > 1 && value[0] == '-' && !std::isdigit(static_cast<unsigned char>(value[1])) &&
+           value[1] != '.';
 }
 
 Config parseArguments(int argc, char** argv) {
@@ -64,30 +85,33 @@ Config parseArguments(int argc, char** argv) {
             throw std::invalid_argument("Error: missing value for " + arg);
         }
         std::string value = argv[i];
+        if (isFlag(value)) {
+            throw std::invalid_argument("Error: missing value for " + arg);
+        }
         if (strings.count(arg)) {
             *strings[arg] = value;
         }
         else if (ints.count(arg)) {
-            *ints[arg] = integer(value);
+            *ints[arg] = integer(arg, value);
         }
         else if (reals.count(arg)) {
-            *reals[arg] = real(value);
+            *reals[arg] = real(arg, value);
         }
         else if (arg == "-w") {
-            c.lsh_w = c.hc_w = real(value);
+            c.lsh_w = c.hc_w = real(arg, value);
         }
         else if (arg == "-M") {
-            c.hc_M = c.ivfpq_M = integer(value);
+            c.hc_M = c.ivfpq_M = integer(arg, value);
         }
         else if (arg == "-nprobe") {
-            c.ivfflat_nprobe = c.ivfpq_nprobe = integer(value);
+            c.ivfflat_nprobe = c.ivfpq_nprobe = integer(arg, value);
         }
         else if (arg == "-kclusters") {
-            c.ivfflat_kclusters = c.ivfpq_kclusters = integer(value);
+            c.ivfflat_kclusters = c.ivfpq_kclusters = integer(arg, value);
             c.kclusters_given = true;
         }
         else if (arg == "-adaptive") {
-            int flag = integer(value);
+            int flag = integer(arg, value);
             if (flag != 0 && flag != 1) {
                 throw std::invalid_argument("Error: adaptive must be 0 or 1");
             }
